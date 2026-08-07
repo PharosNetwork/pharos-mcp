@@ -64,7 +64,7 @@ Once connected, ask your agent things like *"what's the latest Pharos block?"* o
 | `get_storage_at` | `eth_getStorageAt` | Read a contract storage slot | `address`, `position`, `block?` |
 | `eth_call` | `eth_call` | Read-only contract call | `transaction`, `block?` |
 | `estimate_gas` | `eth_estimateGas` | Estimate gas without sending | `transaction` |
-| `get_logs` | `eth_getLogs` | Event logs over a block range | `address?`, `topics?`, `fromBlock?`, `toBlock?` |
+| `get_logs` | `eth_getLogs` | Event logs over a block range (max 5000 blocks per call) | `address?`, `topics?`, `fromBlock?`, `toBlock?` |
 
 `block` accepts a named tag (`latest`, `earliest`, `pending`, `safe`, `finalized`), a
 decimal number, or a `0x` hex quantity.
@@ -153,7 +153,9 @@ docker run -p 3001:3001 -e MCP_TRANSPORT=http -e MCP_HOST=0.0.0.0 pharos-mcp-ser
 | `MCP_AUTH_TOKEN` | — | Bearer token; auth is off when unset |
 | `ENABLE_SEND_RAW_TRANSACTION` | `false` | Enable transaction broadcasting |
 | `RATE_LIMIT_PER_MINUTE` | `120` | Per-IP request cap; `0` disables |
-| `TRUST_PROXY` | `false` | Set `true` behind a load balancer so rate limiting uses the real client IP from `X-Forwarded-For` |
+| `TRUST_PROXY` | `false` | Set `true` when running behind exactly one trusted proxy (e.g. an ALB) so rate limiting uses the real client IP. Leave `false` if the server is directly reachable — otherwise clients can spoof `X-Forwarded-For` and evade the limiter |
+| `MAX_SESSIONS` | `500` | Maximum concurrent MCP sessions; new sessions past the cap get `503`. `0` disables the cap |
+| `SESSION_TIMEOUT_MINUTES` | `30` | Idle sessions are evicted after this long |
 
 ## Development
 

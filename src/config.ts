@@ -9,6 +9,8 @@ export interface AppConfig {
   enableSendRawTransaction: boolean;
   rateLimitPerMinute: number;
   trustProxy: boolean;
+  maxSessions: number;
+  sessionTimeoutMinutes: number;
 }
 
 function parsePositiveInteger(value: string | undefined, fallback: number, name: string): number {
@@ -56,5 +58,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     rateLimitPerMinute: parseNonNegativeInteger(env.RATE_LIMIT_PER_MINUTE, 120, "RATE_LIMIT_PER_MINUTE"),
     // Behind an ALB/ELB, trust X-Forwarded-For to get the real client IP.
     trustProxy: parseBoolean(env.TRUST_PROXY, false),
+    // Hard ceiling on concurrent in-memory MCP sessions. Each session holds a
+    // full McpServer instance, so an unauthenticated caller could otherwise
+    // grow process memory without bound. 0 disables the cap.
+    maxSessions: parseNonNegativeInteger(env.MAX_SESSIONS, 500, "MAX_SESSIONS"),
+    // Idle sessions are evicted after this many minutes.
+    sessionTimeoutMinutes: parseNonNegativeInteger(env.SESSION_TIMEOUT_MINUTES, 30, "SESSION_TIMEOUT_MINUTES"),
   };
 }

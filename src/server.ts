@@ -37,6 +37,21 @@ function parseHexQuantity(value: string): bigint {
   return BigInt(value);
 }
 
+// Cap the eth_getLogs window. Without this, an anonymous caller can ask for
+// every log since genesis with no address/topic filter, forcing a full scan
+// upstream and a large synchronous JSON.stringify here (which stalls the event
+// loop for all other clients).
+const MAX_LOG_BLOCK_RANGE = 5_000n;
+
+// Resolve a normalized block tag to a number when possible. Named tags other
+// than "earliest" can't be resolved locally, so callers must handle undefined.
+function resolveBlockNumber(tag: string, latest: bigint): bigint | undefined {
+  if (tag === "earliest") return 0n;
+  if (tag === "latest" || tag === "safe" || tag === "finalized" || tag === "pending") return latest;
+  if (/^0x[0-9a-fA-F]+$/.test(tag)) return BigInt(tag);
+  return undefined;
+}
+
 function validateTransaction(input: z.infer<typeof transactionSchema>): Record<string, string> {
   const result: Record<string, string> = {};
   if (input.from) result.from = assertAddress(input.from, "from");
@@ -294,7 +309,7 @@ export function createPharosServer(config: AppConfig): McpServer {
   server.registerTool(
     "get_logs",
     {
-      description: "Get EVM logs with bounded block range supplied by the caller",
+      description: "Get EVM logs. The fromBlock/toBlock window is capped at 5000 blocks; page through larger ranges.",
       inputSchema: {
         address: z.union([z.string(), z.array(z.string())]).optional(),
         topics: z.array(z.union([z.string(), z.array(z.string()), z.null()])).optional(),
@@ -319,6 +334,21 @@ export function createPharosServer(config: AppConfig): McpServer {
           fromBlock: normalizeBlockTag(fromBlock ?? "latest"),
           toBlock: normalizeBlockTag(toBlock ?? "latest"),
         };
+
+        // Enforce the bounded range this tool's description promises.
+        const latest = parseHexQuantity(await rpc.call<string>("eth_blockNumber"));
+        const from = resolveBlockNumber(filter.fromBlock, latest);
+        const to = resolveBlockNumber(filter.toBlock, latest);
+        if (from !== undefined && to !== undefined) {
+          if (to < from) throw new Error("toBlock must be greater than or equal to fromBlock");
+          const span = to - from + 1n;
+          if (span > MAX_LOG_BLOCK_RANGE) {
+            throw new Error(
+              `Block range too large: ${span} blocks requested, maximum is ${MAX_LOG_BLOCK_RANGE}. Narrow fromBlock/toBlock and page through the range.`,
+            );
+          }
+        }
+
         return ok(await rpc.call("eth_getLogs", [filter]));
       } catch (error) {
         return fail(error);

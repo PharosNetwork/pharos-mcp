@@ -19,14 +19,18 @@ function secureEqual(left: string, right: string): boolean {
 export async function startHttpServer(config: AppConfig): Promise<Server> {
   const app = express();
   app.disable("x-powered-by");
-  // Behind an ALB/ELB the socket IP is the load balancer; trust the proxy so
-  // req.ip resolves to the real client IP from X-Forwarded-For (needed for
-  // correct per-IP rate limiting — otherwise every client shares one bucket).
-  if (config.trustProxy) app.set("trust proxy", true);
+  // Trust exactly ONE proxy hop (the ALB). Express's boolean `true` would trust
+  // the whole chain and take the LEFT-most X-Forwarded-For entry — which the ALB
+  // appends to rather than overwrites, so any client could set that header and
+  // hand itself a fresh rate-limit bucket on every request. The numeric form
+  // walks the header right-to-left by one hop, yielding the address the ALB
+  // itself observed, which a client cannot forge. Increase this if more trusted
+  // layers (e.g. CloudFront) are ever put in front of the ALB.
+  if (config.trustProxy) app.set("trust proxy", 1);
   app.use(express.json({ limit: "1mb" }));
 
   const sessions = new Map<string, Session>();
-  const sessionTimeoutMs = 30 * 60 * 1000;
+  const sessionTimeoutMs = config.sessionTimeoutMinutes * 60 * 1000;
 
   // Fixed-window per-IP rate limiter. Zero disables it. No external dep:
   // a Map of ip -> { count, windowStart }, reset once the 60s window rolls.
@@ -92,6 +96,13 @@ export async function startHttpServer(config: AppConfig): Promise<Server> {
       if (!session) {
         if (sessionId) {
           res.status(404).json({ error: "Unknown MCP session" });
+          return;
+        }
+        // Each session pins an McpServer + transport in memory until it idles
+        // out, so refuse new ones past the cap rather than growing unbounded.
+        if (config.maxSessions > 0 && sessions.size >= config.maxSessions) {
+          res.setHeader("Retry-After", "60");
+          res.status(503).json({ error: "Server at session capacity, try again shortly" });
           return;
         }
         const mcpServer = createPharosServer(config);
