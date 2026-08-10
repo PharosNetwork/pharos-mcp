@@ -37,11 +37,13 @@ function parseHexQuantity(value: string): bigint {
   return BigInt(value);
 }
 
-// Cap the eth_getLogs window. Without this, an anonymous caller can ask for
-// every log since genesis with no address/topic filter, forcing a full scan
-// upstream and a large synchronous JSON.stringify here (which stalls the event
-// loop for all other clients).
-const MAX_LOG_BLOCK_RANGE = 5_000n;
+// Cap the eth_getLogs window to match what the upstream RPC actually accepts:
+// it allows at most 1000 blocks inclusive (a 1001-block span is rejected with
+// "The block range is too large"). Enforcing the same bound here turns a
+// confusing upstream error into a clear, actionable message — and still guards
+// against an anonymous caller requesting every log since genesis, which would
+// force a full scan upstream and a large synchronous JSON.stringify here.
+const MAX_LOG_BLOCK_RANGE = 1_000n;
 
 // Resolve a normalized block tag to a number when possible. Named tags other
 // than "earliest" can't be resolved locally, so callers must handle undefined.
@@ -309,7 +311,7 @@ export function createPharosServer(config: AppConfig): McpServer {
   server.registerTool(
     "get_logs",
     {
-      description: "Get EVM logs. The fromBlock/toBlock window is capped at 5000 blocks; page through larger ranges.",
+      description: `Get EVM logs. The fromBlock/toBlock window is limited to ${MAX_LOG_BLOCK_RANGE} blocks inclusive (the upstream RPC limit); page through larger ranges.`,
       inputSchema: {
         address: z.union([z.string(), z.array(z.string())]).optional(),
         topics: z.array(z.union([z.string(), z.array(z.string()), z.null()])).optional(),

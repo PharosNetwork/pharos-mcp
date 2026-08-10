@@ -64,7 +64,7 @@ Once connected, ask your agent things like *"what's the latest Pharos block?"* o
 | `get_storage_at` | `eth_getStorageAt` | Read a contract storage slot | `address`, `position`, `block?` |
 | `eth_call` | `eth_call` | Read-only contract call | `transaction`, `block?` |
 | `estimate_gas` | `eth_estimateGas` | Estimate gas without sending | `transaction` |
-| `get_logs` | `eth_getLogs` | Event logs over a block range (max 5000 blocks per call) | `address?`, `topics?`, `fromBlock?`, `toBlock?` |
+| `get_logs` | `eth_getLogs` | Event logs over a block range (max 1000 blocks per call) | `address?`, `topics?`, `fromBlock?`, `toBlock?` |
 
 `block` accepts a named tag (`latest`, `earliest`, `pending`, `safe`, `finalized`), a
 decimal number, or a `0x` hex quantity.
